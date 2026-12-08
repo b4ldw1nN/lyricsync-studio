@@ -19,3 +19,14 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans);
 }
+
+@keyframes stamp-pop {
+  0% {
+    transform: scale(1.18);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}

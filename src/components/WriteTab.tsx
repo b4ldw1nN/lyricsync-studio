@@ -101,7 +101,7 @@ export function WriteTab({
         className="min-h-[280px] flex-1 resize-none rounded-2xl border border-white/10 bg-black/45 p-4 text-sm leading-7 text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500/50 focus:outline-none sm:min-h-[420px] sm:p-5"
       />
 
-      <div className="flex items-center justify-between pt-1">
+      <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-zinc-500">
           Empty lines are kept as instrumental/pause markers if needed, or clean them above.
         </p>
@@ -109,7 +109,7 @@ export function WriteTab({
           type="button"
           onClick={onGoToSync}
           disabled={!rawText.trim()}
-          className="flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
         >
           Tap-to-Sync
           <ArrowRight className="h-3.5 w-3.5" />

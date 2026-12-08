@@ -22,6 +22,7 @@ interface YouTubePlayerProps {
   onTimeUpdate: (timeMs: number) => void;
   onPlayingChange: (isPlaying: boolean) => void;
   onDurationChange?: (durationSeconds: number) => void;
+  onError?: (code: number) => void;
 }
 
 interface YTPlayerInstance {
@@ -97,14 +98,17 @@ const TIME_UPDATE_INTERVAL_MS = 50;
 
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>(
   function YouTubePlayer(
-    { videoId, onTimeUpdate, onPlayingChange, onDurationChange },
+    { videoId, onTimeUpdate, onPlayingChange, onDurationChange, onError },
     ref
   ) {
     const containerRef = useRef<HTMLDivElement>(null);
     const playerRef = useRef<YTPlayerInstance | null>(null);
     const rafRef = useRef<number | null>(null);
     const isPlayingRef = useRef(false);
+    const isReadyRef = useRef(false);
     const loadedVideoIdRef = useRef<string | null>(null);
+    const pendingVideoIdRef = useRef<string | null>(null);
+    const destroyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastTimeUpdateRef = useRef(0);
 
     // Keep the latest callbacks without re-creating the player or the loop.
@@ -114,6 +118,8 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
     onPlayingChangeRef.current = onPlayingChange;
     const onDurationChangeRef = useRef(onDurationChange);
     onDurationChangeRef.current = onDurationChange;
+    const onErrorRef = useRef(onError);
+    onErrorRef.current = onError;
 
     const stopLoop = useCallback(() => {
       if (rafRef.current !== null) {
@@ -196,10 +202,22 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
     }));
 
     useEffect(() => {
+      // Cancel a pending destroy from React StrictMode's double-invoke so the
+      // player survives the simulated unmount/remount.
+      if (destroyTimerRef.current) {
+        clearTimeout(destroyTimerRef.current);
+        destroyTimerRef.current = null;
+      }
+
       if (!videoId) return;
 
-      // Player already exists: only load a different video.
+      // Player already exists: only load a different video, and only once the
+      // player is ready (loading earlier breaks the embed's internal state).
       if (playerRef.current) {
+        if (!isReadyRef.current) {
+          pendingVideoIdRef.current = videoId;
+          return;
+        }
         if (loadedVideoIdRef.current !== videoId) {
           loadedVideoIdRef.current = videoId;
           playerRef.current.loadVideoById(videoId);
@@ -241,13 +259,22 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
           },
           events: {
             onReady: (e) => {
+              isReadyRef.current = true;
               const dur = e.target.getDuration();
               if (dur > 0) onDurationChangeRef.current?.(Math.round(dur));
+
+              const pending = pendingVideoIdRef.current;
+              pendingVideoIdRef.current = null;
+              if (pending && pending !== loadedVideoIdRef.current) {
+                loadedVideoIdRef.current = pending;
+                e.target.loadVideoById(pending);
+              }
             },
-            onError: () => {
+            onError: (e) => {
               isPlayingRef.current = false;
               onPlayingChangeRef.current(false);
               stopLoop();
+              onErrorRef.current?.(e.data);
             },
             onStateChange: (e) => {
               const playing = e.data === 1;
@@ -282,13 +309,19 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
         if (rafRef.current !== null) {
           cancelAnimationFrame(rafRef.current);
         }
-        try {
-          playerRef.current?.destroy();
-        } catch {
-          // ignore destroy errors
-        }
-        playerRef.current = null;
-        loadedVideoIdRef.current = null;
+        // Delayed so a StrictMode remount can cancel it before the player is
+        // actually torn down.
+        destroyTimerRef.current = setTimeout(() => {
+          try {
+            playerRef.current?.destroy();
+          } catch {
+            // ignore destroy errors
+          }
+          playerRef.current = null;
+          isReadyRef.current = false;
+          loadedVideoIdRef.current = null;
+          pendingVideoIdRef.current = null;
+        }, 0);
       };
     }, []);
 

@@ -263,8 +263,8 @@ export function PreviewPublishTab({
     <div className="flex h-full flex-col gap-4">
       {/* Better-Lyrics-style Karaoke Preview */}
       <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <span className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-xs font-semibold tracking-wider text-zinc-400 uppercase">
             {showRawLrc ? "Raw LRC Output" : "Better Lyrics Live Preview"}
           </span>
           <div className="flex items-center gap-2">

@@ -77,6 +77,23 @@ export function LyricsStudio() {
     }, 4000);
   }, []);
 
+  const handlePlayerError = useCallback(
+    (code: number) => {
+      const messages: Record<number, string> = {
+        2: "YouTube rejected the request. Try another track.",
+        5: "The YouTube player hit an HTML5 error. Reload or pick another track.",
+        100: "This video is unavailable. Pick another track.",
+        101: "This video can't be embedded. Pick another track.",
+        150: "This video can't be embedded. Pick another track.",
+      };
+      showToast(
+        "error",
+        messages[code] ?? "YouTube playback failed. Try another track."
+      );
+    },
+    [showToast]
+  );
+
   // Load saved Unison identity & draft from localStorage on mount.
   // `draftReady` prevents the auto-save effect below from overwriting the saved
   // draft with the initial empty state before it has been read.
@@ -478,6 +495,7 @@ export function LyricsStudio() {
           fetchingProvider={fetchingProvider}
           onSelectTrack={handleSelectTrack}
           onSelectUnsyncedSong={handleSelectUnsyncedSong}
+          onPlayerError={handlePlayerError}
         />
 
         <section className="min-w-0 overflow-x-clip rounded-2xl border border-white/10 bg-white/[0.03] p-3 backdrop-blur-xl sm:p-5">
@@ -492,12 +510,14 @@ export function LyricsStudio() {
           {tab === "sync" && (
             <SyncTab
               lines={lines}
+              metadata={metadata}
               currentTimeMs={currentTimeMs}
               isPlaying={isPlaying}
               onUpdateLines={handleLinesUpdate}
               onSeekToMs={(ms, autoPlay = true) =>
                 playerRef.current?.seekTo(ms / 1000, autoPlay)
               }
+              onTogglePlay={() => playerRef.current?.togglePlay()}
               getExactTimeMs={() =>
                 playerRef.current?.getCurrentTimeMs() ?? currentTimeMs
               }

@@ -46,6 +46,7 @@ interface TrackSidebarProps {
   fetchingProvider: "auto" | "plain" | "lrclib" | "unison" | null;
   onSelectTrack?: (track: SearchResult) => void;
   onSelectUnsyncedSong?: (song: UnsyncedCandidate) => Promise<void>;
+  onPlayerError?: (code: number) => void;
 }
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5];
@@ -64,6 +65,7 @@ export function TrackSidebar({
   fetchingProvider,
   onSelectTrack,
   onSelectUnsyncedSong,
+  onPlayerError,
 }: TrackSidebarProps) {
   const [searchMode, setSearchMode] = useState<"ytm" | "unsynced">("ytm");
   const [query, setQuery] = useState("");
@@ -364,6 +366,7 @@ export function TrackSidebar({
         videoId={metadata.videoId}
         onTimeUpdate={onTimeUpdate}
         onPlayingChange={onPlayingChange}
+        onError={onPlayerError}
         onDurationChange={(dur) => {
           if (dur > 0 && Math.abs(dur - metadata.duration) > 2) {
             onMetadataChange({ ...metadata, duration: dur });
