@@ -226,6 +226,24 @@ export function PreviewPublishTab({
       });
       return;
     }
+    if (!metadata.trackName.trim() || !metadata.artistName.trim()) {
+      setUnisonState({
+        status: "error",
+        message: "Track name and artist name are required.",
+      });
+      return;
+    }
+    if (
+      !metadata.duration ||
+      metadata.duration < 1 ||
+      metadata.duration > 3600
+    ) {
+      setUnisonState({
+        status: "error",
+        message: "A track duration between 1 s and 1 h is required.",
+      });
+      return;
+    }
     if (!lrcOutput && !plainOutput) {
       setUnisonState({
         status: "error",
@@ -237,25 +255,26 @@ export function PreviewPublishTab({
     setUnisonState({ status: "working", message: "Signing with your key..." });
 
     try {
-      const signedBody = await createUnisonSignedBody(unisonIdentity);
       const isSynced = Boolean(lrcOutput);
+      // The signed envelope *is* the request body - Unison lifts the action
+      // fields out of payload after verifying the signature.
+      const signedBody = await createUnisonSignedBody(unisonIdentity, {
+        videoId: metadata.videoId.trim(),
+        song: metadata.trackName.trim(),
+        artist: metadata.artistName.trim(),
+        album: metadata.albumName.trim() || undefined,
+        duration: Math.round(metadata.duration),
+        lyrics: isSynced ? lrcOutput : plainOutput,
+        format: isSynced ? "lrc" : "plain",
+        syncType: isSynced ? "linesync" : "none",
+      });
 
       setUnisonState({ status: "working", message: "Submitting to Unison..." });
 
       const res = await fetch("/api/providers/unison/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          videoId: metadata.videoId.trim(),
-          song: metadata.trackName.trim(),
-          artist: metadata.artistName.trim(),
-          album: metadata.albumName.trim(),
-          duration: Math.max(0, Math.round(metadata.duration || 0)),
-          lyrics: isSynced ? lrcOutput : plainOutput,
-          format: isSynced ? "lrc" : "plain",
-          syncType: isSynced ? "linesync" : "none",
-          signedBody,
-        }),
+        body: JSON.stringify(signedBody),
       });
 
       const data = await res.json();
@@ -263,9 +282,12 @@ export function PreviewPublishTab({
         throw new Error(data.error || "Unison submission failed");
       }
 
+      const submittedId = (data as { data?: { id?: number } })?.data?.id;
       setUnisonState({
         status: "success",
-        message: "Submitted to Unison successfully!",
+        message: submittedId
+          ? `Submitted to Unison (#${submittedId})!`
+          : "Submitted to Unison successfully!",
       });
     } catch (err) {
       setUnisonState({

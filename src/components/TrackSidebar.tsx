@@ -42,8 +42,8 @@ interface TrackSidebarProps {
   onPlaybackRateChange: (rate: number) => void;
   onTimeUpdate: (ms: number) => void;
   onPlayingChange: (playing: boolean) => void;
-  onFetchExisting: (provider: "auto" | "plain" | "lrclib" | "unison") => Promise<void>;
-  fetchingProvider: "auto" | "plain" | "lrclib" | "unison" | null;
+  onFetchExisting: (provider: "auto" | "plain" | "lrclib" | "unison" | "lrcred") => Promise<void>;
+  fetchingProvider: "auto" | "plain" | "lrclib" | "unison" | "lrcred" | null;
   onSelectTrack?: (track: SearchResult) => void;
   onSelectUnsyncedSong?: (song: UnsyncedCandidate) => Promise<void>;
   onPlayerError?: (code: number) => void;
@@ -665,6 +665,23 @@ export function TrackSidebar({
               Unison
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onFetchExisting("lrcred")}
+            disabled={
+              fetchingProvider !== null ||
+              (!metadata.trackName && !metadata.artistName)
+            }
+            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-40"
+          >
+            {fetchingProvider === "lrcred" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <DownloadCloud className="h-3.5 w-3.5 text-rose-400" />
+            )}
+            lrc.red
+          </button>
         </div>
         </div>
       </div>

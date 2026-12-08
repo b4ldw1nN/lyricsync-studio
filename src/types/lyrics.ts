@@ -27,7 +27,7 @@ export interface UnisonIdentity {
 export type StudioTab = "write" | "sync" | "preview";
 
 export interface ProviderFetchResult {
-  provider: "lrclib" | "unison";
+  provider: "lrclib" | "unison" | "lrcred";
   found: boolean;
   syncedLyrics?: string | null;
   plainLyrics?: string | null;

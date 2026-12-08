@@ -1,4 +1,4 @@
-import { UnisonIdentity } from "@/types/lyrics";
+import type { UnisonIdentity } from "@/types/lyrics";
 
 /**
  * Recursively sort object keys to produce canonical JSON for ECDSA verification.
@@ -57,10 +57,7 @@ export async function parseUnisonIdentityJson(raw: string): Promise<UnisonIdenti
     );
   }
 
-  const keyId =
-    typeof parsed.keyId === "string" && parsed.keyId.length > 0
-      ? parsed.keyId
-      : await computeKeyId(publicKey);
+  const keyId = await computeKeyId(publicKey);
 
   return {
     keyId,
@@ -73,40 +70,33 @@ export async function parseUnisonIdentityJson(raw: string): Promise<UnisonIdenti
   };
 }
 
-/**
- * Sign a Unison submission envelope with ECDSA P-256 SHA-256.
- */
-export async function createUnisonSignedBody(
-  identity: UnisonIdentity,
-  originOverride?: string
-): Promise<{
-  payload: {
-    origin: string;
+export interface UnisonSignedBody {
+  payload: Record<string, unknown> & {
     timestamp: number;
     nonce: string;
     keyId: string;
   };
   signature: string;
   publicKey: JsonWebKey;
-}> {
-  const keyId = identity.keyId || (await computeKeyId(identity.publicKey));
-  const origin =
-    originOverride ||
-    identity.origin ||
-    (typeof window !== "undefined"
-      ? window.location.origin
-      : "https://unison.betterlyrics.org");
+}
 
-  const nonceBytes = new Uint8Array(16);
-  crypto.getRandomValues(nonceBytes);
-  const nonce = Array.from(nonceBytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+/**
+ * Sign an action payload for Unison. The returned envelope *is* the request
+ * body: the server verifies the signature and lifts the action fields out of
+ * `payload` (see better-lyrics/unison `eitherAuth`).
+ */
+export async function createUnisonSignedBody(
+  identity: UnisonIdentity,
+  data: Record<string, unknown>
+): Promise<UnisonSignedBody> {
+  // Always derive the key id from the public key: the server recomputes it
+  // and rejects a mismatch.
+  const keyId = await computeKeyId(identity.publicKey);
 
   const payload = {
-    origin,
+    ...data,
     timestamp: Date.now(),
-    nonce,
+    nonce: crypto.randomUUID(),
     keyId,
   };
 
@@ -125,13 +115,9 @@ export async function createUnisonSignedBody(
     encoded
   );
 
-  const signature = btoa(
-    String.fromCharCode(...new Uint8Array(sigBuffer))
-  );
-
   return {
     payload,
-    signature,
+    signature: btoa(String.fromCharCode(...new Uint8Array(sigBuffer))),
     publicKey: identity.publicKey,
   };
 }

@@ -64,7 +64,7 @@ export function LyricsStudio() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [fetchingProvider, setFetchingProvider] = useState<
-    "auto" | "plain" | "lrclib" | "unison" | null
+    "auto" | "plain" | "lrclib" | "unison" | "lrcred" | null
   >(null);
   const [toast, setToast] = useState<{
     type: "success" | "error";
@@ -214,7 +214,7 @@ export function LyricsStudio() {
 
   const handleFetchExisting = useCallback(
     async (
-      provider: "auto" | "plain" | "lrclib" | "unison",
+      provider: "auto" | "plain" | "lrclib" | "unison" | "lrcred",
       overrideMeta?: TrackMetadata
     ) => {
       const targetMeta = overrideMeta ?? metadata;
@@ -241,9 +241,15 @@ export function LyricsStudio() {
                 )}&albumName=${encodeURIComponent(
                   targetMeta.albumName
                 )}&duration=${targetMeta.duration}`
-              : `/api/providers/unison?videoId=${encodeURIComponent(
-                  targetMeta.videoId
-                )}`;
+              : provider === "lrcred"
+                ? `/api/providers/lrcred?trackName=${encodeURIComponent(
+                    targetMeta.trackName
+                  )}&artistName=${encodeURIComponent(
+                    targetMeta.artistName
+                  )}&duration=${targetMeta.duration}`
+                : `/api/providers/unison?videoId=${encodeURIComponent(
+                    targetMeta.videoId
+                  )}`;
 
         const res = await fetch(url);
         const data = (await res.json()) as ProviderFetchResult & {
@@ -256,11 +262,13 @@ export function LyricsStudio() {
         }
 
         if (!data.found) {
+          const providerLabel =
+            provider === "lrcred" ? "lrc.red" : provider.toUpperCase();
           showToast(
             "error",
             provider === "auto"
-              ? "No lyrics found on Unison, LRCLIB, NetEase, or lyrics.ovh."
-              : `No existing lyrics found on ${provider.toUpperCase()} for this track.`
+              ? "No lyrics found on Unison, LRCLIB, lrc.red, NetEase, or lyrics.ovh."
+              : `No existing lyrics found on ${providerLabel} for this track.`
           );
           return;
         }

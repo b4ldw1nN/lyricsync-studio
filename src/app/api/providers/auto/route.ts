@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fetchLrcredLyrics } from "@/lib/lrcred";
 
 const USER_AGENT = "LyricSyncStudio/1.0 (https://github.com/lyrics-studio)";
 
 interface AutoFetchResult {
   found: boolean;
-  source?: "unison" | "lrclib" | "netease" | "lyrics.ovh";
+  source?: "unison" | "lrclib" | "lrc.red" | "netease" | "lyrics.ovh";
   format?: "lrc" | "ttml" | "plain";
   syncedLyrics?: string | null;
   plainLyrics?: string | null;
@@ -96,6 +97,32 @@ async function tryLrclib(
       format: best.syncedLyrics ? "lrc" : "plain",
       syncedLyrics: best.syncedLyrics ?? null,
       plainLyrics: best.plainLyrics ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function tryLrcRed(
+  trackName: string,
+  artistName: string,
+  duration: number
+): Promise<AutoFetchResult | null> {
+  if (!trackName && !artistName) return null;
+  try {
+    const result = await fetchLrcredLyrics({
+      trackName,
+      artistName,
+      duration,
+      timeoutMs: 4000,
+    });
+    if (!result.found) return null;
+    return {
+      found: true,
+      source: "lrc.red",
+      format: result.format,
+      syncedLyrics: result.syncedLyrics ?? null,
+      plainLyrics: result.plainLyrics ?? null,
     };
   } catch {
     return null;
@@ -196,14 +223,15 @@ export async function GET(request: NextRequest) {
   const prefer = searchParams.get("prefer")?.trim() ?? "synced";
 
   // Query all available providers in parallel for fast response
-  const [unison, lrclib, netease, lyricsOvh] = await Promise.all([
+  const [unison, lrclib, lrcred, netease, lyricsOvh] = await Promise.all([
     tryUnison(videoId),
     tryLrclib(trackName, artistName, albumName, safeDuration),
+    tryLrcRed(trackName, artistName, safeDuration),
     tryNetease(trackName, artistName),
     tryLyricsOvh(trackName, artistName),
   ]);
 
-  const candidates = [unison, lrclib, netease, lyricsOvh].filter(
+  const candidates = [unison, lrclib, lrcred, netease, lyricsOvh].filter(
     (c): c is AutoFetchResult => Boolean(c?.found)
   );
 
