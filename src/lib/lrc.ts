@@ -8,7 +8,7 @@ export function createLineId(): string {
 }
 
 /**
- * Format milliseconds into LRC timestamp `[mm:ss.xx]`
+ * Format milliseconds into an LRC timestamp `[mm:ss.xx]`
  */
 export function formatLrcTime(ms: number): string {
   const clamped = Math.max(0, Math.round(ms));
@@ -32,42 +32,71 @@ export function formatClock(seconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-const LRC_LINE_REGEX = /^\s*\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$/;
-const LRC_TAG_REGEX = /^\s*\[(ti|ar|al|au|length|by|offset|re|ve):.*\]\s*$/i;
+function fractionToMs(frac: string | undefined): number {
+  if (!frac) return 0;
+  if (frac.length === 1) return parseInt(frac, 10) * 100;
+  if (frac.length === 2) return parseInt(frac, 10) * 10;
+  return parseInt(frac, 10);
+}
 
 /**
- * Parse LRC or plain text into LyricLine[]
+ * Parse a single user-entered timestamp (`1:23.45`, `01:23`, `83.4` or `83`)
+ * into milliseconds. Returns null when the value is not a valid timestamp.
+ */
+export function parseLrcTime(value: string): number | null {
+  const match = value
+    .trim()
+    .match(/^(?:(\d{1,3}):)?(\d{1,3})(?:[.:](\d{1,3}))?$/);
+  if (!match) return null;
+  const minutes = match[1] ? parseInt(match[1], 10) : 0;
+  const seconds = parseInt(match[2], 10);
+  return (minutes * 60 + seconds) * 1000 + fractionToMs(match[3]);
+}
+
+const LRC_TAG_REGEX = /^\s*\[(ti|ar|al|au|length|by|offset|re|ve):(.*)\]\s*$/i;
+const LRC_TIMESTAMP_GLOBAL = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+const ENHANCED_TIMESTAMP = /<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g;
+
+/**
+ * Parse LRC or plain text into LyricLine[].
+ * Supports multiple timestamps per row, the `[offset:]` tag and enhanced-LRC
+ * word timestamps (which are stripped from the display text).
  */
 export function parseLyricsText(raw: string): LyricLine[] {
-  const rows = raw.replace(/\r\n/g, "\n").split("\n");
-  const lines: LyricLine[] = [];
+  const rows = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
 
+  let offsetMs = 0;
+  for (const row of rows) {
+    const tag = row.match(LRC_TAG_REGEX);
+    if (tag && tag[1].toLowerCase() === "offset") {
+      const parsed = parseInt(tag[2].trim(), 10);
+      if (Number.isFinite(parsed)) offsetMs = parsed;
+    }
+  }
+
+  const lines: LyricLine[] = [];
   for (const row of rows) {
     if (LRC_TAG_REGEX.test(row)) continue;
 
-    const match = row.match(LRC_LINE_REGEX);
-    if (match) {
-      const mins = parseInt(match[1], 10);
-      const secs = parseInt(match[2], 10);
-      const fracRaw = match[3] ?? "0";
-      const fracMs =
-        fracRaw.length === 3
-          ? parseInt(fracRaw, 10)
-          : fracRaw.length === 2
-            ? parseInt(fracRaw, 10) * 10
-            : parseInt(fracRaw, 10) * 100;
-      const timeMs = (mins * 60 + secs) * 1000 + fracMs;
-      const text = match[4].trim();
+    const timestamps = Array.from(row.matchAll(LRC_TIMESTAMP_GLOBAL));
+    const text = row
+      .replace(LRC_TIMESTAMP_GLOBAL, "")
+      .replace(ENHANCED_TIMESTAMP, "")
+      .trim();
+
+    if (timestamps.length === 0) {
+      lines.push({ id: createLineId(), text: row.trim(), timeMs: null });
+      continue;
+    }
+
+    for (const ts of timestamps) {
+      const stampMs =
+        (parseInt(ts[1], 10) * 60 + parseInt(ts[2], 10)) * 1000 +
+        fractionToMs(ts[3]);
       lines.push({
         id: createLineId(),
         text,
-        timeMs,
-      });
-    } else {
-      lines.push({
-        id: createLineId(),
-        text: row.trim(),
-        timeMs: null,
+        timeMs: Math.max(0, stampMs + offsetMs),
       });
     }
   }
@@ -76,7 +105,7 @@ export function parseLyricsText(raw: string): LyricLine[] {
 }
 
 /**
- * Convert LyricLine[] to standard LRC string (only synced lines or all lines)
+ * Convert LyricLine[] to standard LRC string (only synced lines)
  */
 export function serializeToLrc(lines: LyricLine[]): string {
   return lines
@@ -90,6 +119,26 @@ export function serializeToLrc(lines: LyricLine[]): string {
  */
 export function serializeToPlain(lines: LyricLine[]): string {
   return lines.map((l) => l.text).join("\n");
+}
+
+/**
+ * Index of the line playing at `timeMs`. Works even when lines are not
+ * sorted by timestamp. Returns -1 when no line has started yet.
+ */
+export function findActiveLineIndex(
+  lines: LyricLine[],
+  timeMs: number
+): number {
+  let bestIndex = -1;
+  let bestTime = -Infinity;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].timeMs;
+    if (t !== null && t <= timeMs && t >= bestTime) {
+      bestIndex = i;
+      bestTime = t;
+    }
+  }
+  return bestIndex;
 }
 
 /**
@@ -110,7 +159,9 @@ export function extractYouTubeVideoId(input: string): string | null {
       const v = url.searchParams.get("v");
       if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
 
-      const shortsMatch = url.pathname.match(/\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})/);
+      const shortsMatch = url.pathname.match(
+        /\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})/
+      );
       if (shortsMatch) return shortsMatch[1];
     }
     if (url.hostname === "youtu.be") {

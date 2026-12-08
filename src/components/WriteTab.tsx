@@ -98,7 +98,7 @@ export function WriteTab({
         value={rawText}
         onChange={(e) => onChangeRawText(e.target.value)}
         placeholder={`Paste or write your lyrics here, one line per lyric...\n\nTip: You can also paste an existing .lrc file — timestamps will be preserved when you switch to Tap-to-Sync!`}
-        className="min-h-[420px] flex-1 resize-none rounded-2xl border border-white/10 bg-black/45 p-5 text-sm leading-7 text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500/50 focus:outline-none"
+        className="min-h-[280px] flex-1 resize-none rounded-2xl border border-white/10 bg-black/45 p-4 text-sm leading-7 text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500/50 focus:outline-none sm:min-h-[420px] sm:p-5"
       />
 
       <div className="flex items-center justify-between pt-1">

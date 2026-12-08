@@ -2,10 +2,10 @@
 
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
-  useState,
 } from "react";
 
 export interface YouTubePlayerHandle {
@@ -49,6 +49,7 @@ declare global {
           events?: {
             onReady?: (e: { target: YTPlayerInstance }) => void;
             onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
+            onError?: (e: { data: number }) => void;
           };
         }
       ) => YTPlayerInstance;
@@ -91,6 +92,9 @@ function loadYouTubeIframeApi(): Promise<void> {
   return ytApiPromise;
 }
 
+/** Minimum delay between time updates pushed into React (ms). */
+const TIME_UPDATE_INTERVAL_MS = 50;
+
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>(
   function YouTubePlayer(
     { videoId, onTimeUpdate, onPlayingChange, onDurationChange },
@@ -99,9 +103,11 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
     const containerRef = useRef<HTMLDivElement>(null);
     const playerRef = useRef<YTPlayerInstance | null>(null);
     const rafRef = useRef<number | null>(null);
-    const [isReady, setIsReady] = useState(false);
     const isPlayingRef = useRef(false);
+    const loadedVideoIdRef = useRef<string | null>(null);
+    const lastTimeUpdateRef = useRef(0);
 
+    // Keep the latest callbacks without re-creating the player or the loop.
     const onTimeUpdateRef = useRef(onTimeUpdate);
     onTimeUpdateRef.current = onTimeUpdate;
     const onPlayingChangeRef = useRef(onPlayingChange);
@@ -109,26 +115,33 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
     const onDurationChangeRef = useRef(onDurationChange);
     onDurationChangeRef.current = onDurationChange;
 
-    const stopLoop = () => {
+    const stopLoop = useCallback(() => {
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
-    };
+    }, []);
 
-    const startLoop = () => {
+    const startLoop = useCallback(() => {
       stopLoop();
       const tick = () => {
-        if (playerRef.current && isPlayingRef.current) {
-          const t = playerRef.current.getCurrentTime();
-          if (Number.isFinite(t)) {
-            onTimeUpdateRef.current(Math.round(t * 1000));
-          }
-          rafRef.current = requestAnimationFrame(tick);
+        const player = playerRef.current;
+        if (!player || !isPlayingRef.current) {
+          rafRef.current = null;
+          return;
         }
+        const seconds = player.getCurrentTime();
+        if (Number.isFinite(seconds)) {
+          const now = performance.now();
+          if (now - lastTimeUpdateRef.current >= TIME_UPDATE_INTERVAL_MS) {
+            lastTimeUpdateRef.current = now;
+            onTimeUpdateRef.current(Math.round(seconds * 1000));
+          }
+        }
+        rafRef.current = requestAnimationFrame(tick);
       };
       rafRef.current = requestAnimationFrame(tick);
-    };
+    }, [stopLoop]);
 
     useImperativeHandle(ref, () => ({
       play: () => {
@@ -185,8 +198,10 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
     useEffect(() => {
       if (!videoId) return;
 
+      // Player already exists: only load a different video.
       if (playerRef.current) {
-        if (isReady) {
+        if (loadedVideoIdRef.current !== videoId) {
+          loadedVideoIdRef.current = videoId;
           playerRef.current.loadVideoById(videoId);
         }
         return;
@@ -195,7 +210,12 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
       let cancelled = false;
 
       loadYouTubeIframeApi().then(() => {
-        if (cancelled || !containerRef.current || !window.YT?.Player || playerRef.current) {
+        if (
+          cancelled ||
+          !containerRef.current ||
+          !window.YT?.Player ||
+          playerRef.current
+        ) {
           return;
         }
 
@@ -203,6 +223,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
         const mountEl = document.createElement("div");
         containerRef.current.innerHTML = "";
         containerRef.current.appendChild(mountEl);
+        loadedVideoIdRef.current = videoId;
 
         playerRef.current = new window.YT.Player(mountEl, {
           videoId,
@@ -215,16 +236,20 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
             modestbranding: 1,
             playsinline: 1,
             enablejsapi: 1,
+            origin:
+              typeof window !== "undefined" ? window.location.origin : "",
           },
           events: {
             onReady: (e) => {
-              if (cancelled) return;
-              setIsReady(true);
               const dur = e.target.getDuration();
               if (dur > 0) onDurationChangeRef.current?.(Math.round(dur));
             },
+            onError: () => {
+              isPlayingRef.current = false;
+              onPlayingChangeRef.current(false);
+              stopLoop();
+            },
             onStateChange: (e) => {
-              if (cancelled) return;
               const playing = e.data === 1;
               isPlayingRef.current = playing;
               onPlayingChangeRef.current(playing);
@@ -250,7 +275,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
       return () => {
         cancelled = true;
       };
-    }, [videoId, isReady]);
+    }, [videoId, startLoop, stopLoop]);
 
     useEffect(() => {
       return () => {
@@ -263,13 +288,14 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
           // ignore destroy errors
         }
         playerRef.current = null;
+        loadedVideoIdRef.current = null;
       };
     }, []);
 
     return (
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed right-0 bottom-0 h-px w-px overflow-hidden opacity-[0.001]"
+        className="pointer-events-none fixed right-0 bottom-0 -z-10 h-[200px] w-[200px] overflow-hidden opacity-[0.001]"
       >
         <div ref={containerRef} className="h-full w-full" />
       </div>

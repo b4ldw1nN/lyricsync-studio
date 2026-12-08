@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LyricSync Studio
+
+A browser studio for writing, timing, previewing and publishing synced lyrics against YouTube Music playback.
+
+![Next.js](https://img.shields.io/badge/Next.js-16-black) ![React](https://img.shields.io/badge/React-19-blue) ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38bdf8)
+
+## Features
+
+- **Play any YouTube Music track** by search or by pasting a YouTube / YouTube Music link. The iframe player stays hidden; the app provides its own transport, scrub bar, speed presets and seek steps.
+- **Pull existing lyrics** from Unison, LRCLIB, NetEase or lyrics.ovh in one auto-fetch, or explicitly from LRCLIB / Unison. "Find Unsynced" discovers songs that only have plain lyrics so you can time them.
+- **Tap-to-sync editor**
+  - Stamp the highlighted line with `Space` (with a configurable reaction-time offset).
+  - Click any line to open its **inline timing panel**: edit the timestamp directly, stamp "now", nudge by ±10 ms / ±100 ms / ±1 s, review from 1.5 s before the line, jump to the line, or clear it.
+  - Undo / redo (up to 50 steps), auto-advance, global ±100 ms shift and reset-all.
+  - Works on phones: large touch targets, a sticky toolbar and a fixed transport bar.
+- **Live preview** with karaoke-style highlighting, plus raw LRC view, copy and `.lrc` / `.txt` download.
+- **Publish / update**
+  - **LRCLIB** anonymously, protected by an in-browser proof-of-work challenge.
+  - **Unison** with an ECDSA P-256 identity that is stored only in your browser and signs each submission locally.
 
 ## Getting Started
 
-First, run the development server:
-
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command            | Description                          |
+| ------------------ | ------------------------------------ |
+| `npm run dev`      | Start the dev server                 |
+| `npm run build`    | Production build                     |
+| `npm run start`    | Serve the production build           |
+| `npm run lint`     | ESLint                               |
+| `npm run typecheck`| TypeScript, no emit                  |
 
-## Learn More
+## Keyboard Shortcuts
 
-To learn more about Next.js, take a look at the following resources:
+| Key                          | Action                          |
+| ---------------------------- | ------------------------------- |
+| `P` / `K`                    | Play / pause the player         |
+| `Space` / `Enter`            | Stamp the highlighted line      |
+| `↑` / `↓`                    | Move the highlighted line       |
+| `←` / `→`                    | Seek the player ∓2 s            |
+| `Backspace` / `Ctrl+Z`        | Undo                            |
+| `Ctrl+Shift+Z` / `Ctrl+Y`     | Redo                            |
+| `Delete`                     | Clear the highlighted timestamp |
+| `Escape`                     | Close the inline editor         |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Project Structure
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```
+src/
+├── app/                 Next.js App Router pages and API routes
+│   ├── api/providers/   Unison, LRCLIB, NetEase, lyrics.ovh, YTM proxies
+│   └── globals.css      Tailwind entry point
+├── components/          Studio UI (SyncTab, PreviewPublishTab, ...)
+├── lib/                 LRC parsing/serialisation, crypto, proof-of-work
+└── types/               Shared TypeScript types
+```
 
-## Deploy on Vercel
+## Notes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Your Unison identity and the current draft are saved in `localStorage`; the identity is never sent to the server.
+- Lyrics pulled from providers are proxied through the Next.js API routes to avoid browser CORS restrictions.

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { KeyRound, CheckCircle2, Trash2, X, AlertCircle, Upload } from "lucide-react";
 import { UnisonIdentity } from "@/types/lyrics";
 import { parseUnisonIdentityJson } from "@/lib/unison-crypto";
@@ -22,6 +22,15 @@ export function UnisonSettingsModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -55,15 +64,28 @@ export function UnisonSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-      <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-zinc-950/95 p-6 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="unison-settings-title"
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-zinc-950/95 p-4 shadow-2xl sm:p-6"
+      >
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
               <KeyRound className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-white">
+              <h2
+                id="unison-settings-title"
+                className="text-base font-semibold text-white"
+              >
                 Unison Account Identity
               </h2>
               <p className="text-xs text-zinc-400">
@@ -72,6 +94,7 @@ export function UnisonSettingsModal({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
             aria-label="Close settings"

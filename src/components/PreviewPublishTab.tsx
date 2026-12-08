@@ -13,7 +13,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { LyricLine, TrackMetadata, UnisonIdentity } from "@/types/lyrics";
-import { serializeToLrc, serializeToPlain } from "@/lib/lrc";
+import { findActiveLineIndex, serializeToLrc, serializeToPlain } from "@/lib/lrc";
 import { solveLrclibChallenge } from "@/lib/pow-solver";
 import { createUnisonSignedBody } from "@/lib/unison-crypto";
 
@@ -29,6 +29,32 @@ interface PreviewPublishTabProps {
 interface ProviderState {
   status: "idle" | "working" | "success" | "error";
   message?: string;
+}
+
+function PublishStatus({ state }: { state: ProviderState }) {
+  if (state.status === "idle") return null;
+  return (
+    <div
+      className={`flex items-start gap-2 rounded-xl px-3 py-2 text-xs ${
+        state.status === "success"
+          ? "bg-emerald-500/10 text-emerald-300"
+          : state.status === "error"
+            ? "bg-rose-500/10 text-rose-300"
+            : "bg-white/5 text-zinc-300"
+      }`}
+    >
+      {state.status === "success" && (
+        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      )}
+      {state.status === "error" && (
+        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      )}
+      {state.status === "working" && (
+        <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
+      )}
+      <span>{state.message}</span>
+    </div>
+  );
 }
 
 export function PreviewPublishTab({
@@ -62,17 +88,10 @@ export function PreviewPublishTab({
   const plainOutput = useMemo(() => serializeToPlain(lines), [lines]);
 
   // Find active line index in syncedLines
-  const activeSyncedIndex = useMemo(() => {
-    let idx = -1;
-    for (let i = 0; i < syncedLines.length; i++) {
-      if (currentTimeMs >= syncedLines[i].timeMs!) {
-        idx = i;
-      } else {
-        break;
-      }
-    }
-    return idx;
-  }, [syncedLines, currentTimeMs]);
+  const activeSyncedIndex = useMemo(
+    () => findActiveLineIndex(syncedLines, currentTimeMs),
+    [syncedLines, currentTimeMs]
+  );
 
   useEffect(() => {
     activePreviewRef.current?.scrollIntoView({
@@ -82,9 +101,15 @@ export function PreviewPublishTab({
   }, [activeSyncedIndex]);
 
   const handleCopyLrc = async () => {
-    await navigator.clipboard.writeText(lrcOutput || plainOutput);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    const text = lrcOutput || plainOutput;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable (e.g. insecure context) - ignore silently.
+    }
   };
 
   const handleDownloadLrc = () => {
@@ -99,7 +124,7 @@ export function PreviewPublishTab({
     a.href = url;
     a.download = `${safeName}.${lrcOutput ? "lrc" : "txt"}`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handlePublishLrclib = async () => {
@@ -334,28 +359,7 @@ export function PreviewPublishTab({
           </div>
 
           <div className="mt-4 space-y-2">
-            {lrclibState.status !== "idle" && (
-              <div
-                className={`flex items-start gap-2 rounded-xl px-3 py-2 text-xs ${
-                  lrclibState.status === "success"
-                    ? "bg-emerald-500/10 text-emerald-300"
-                    : lrclibState.status === "error"
-                      ? "bg-rose-500/10 text-rose-300"
-                      : "bg-white/5 text-zinc-300"
-                }`}
-              >
-                {lrclibState.status === "success" && (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                )}
-                {lrclibState.status === "error" && (
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                )}
-                {lrclibState.status === "working" && (
-                  <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
-                )}
-                <span>{lrclibState.message}</span>
-              </div>
-            )}
+            <PublishStatus state={lrclibState} />
 
             <button
               type="button"
@@ -401,28 +405,7 @@ export function PreviewPublishTab({
           </div>
 
           <div className="mt-4 space-y-2">
-            {unisonState.status !== "idle" && (
-              <div
-                className={`flex items-start gap-2 rounded-xl px-3 py-2 text-xs ${
-                  unisonState.status === "success"
-                    ? "bg-emerald-500/10 text-emerald-300"
-                    : unisonState.status === "error"
-                      ? "bg-rose-500/10 text-rose-300"
-                      : "bg-white/5 text-zinc-300"
-                }`}
-              >
-                {unisonState.status === "success" && (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                )}
-                {unisonState.status === "error" && (
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                )}
-                {unisonState.status === "working" && (
-                  <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
-                )}
-                <span>{unisonState.message}</span>
-              </div>
-            )}
+            <PublishStatus state={unisonState} />
 
             <button
               type="button"

@@ -3,10 +3,6 @@
 import React, { useEffect, useState } from "react";
 import {
   Search,
-  Play,
-  Pause,
-  RotateCcw,
-  RotateCw,
   DownloadCloud,
   Loader2,
   Music2,
@@ -18,6 +14,12 @@ import {
   YouTubePlayer,
   YouTubePlayerHandle,
 } from "@/components/YouTubePlayer";
+import {
+  PLAYER_SEEK_BACK_STEPS,
+  PLAYER_SEEK_FORWARD_STEPS,
+  PlayPauseButton,
+  SeekButton,
+} from "@/components/PlayerControls";
 import { extractYouTubeVideoId, formatClock, formatLrcTime } from "@/lib/lrc";
 
 export interface UnsyncedCandidate {
@@ -47,8 +49,6 @@ interface TrackSidebarProps {
 }
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5];
-const SEEK_BACK_STEPS = [-5, -1, -0.25, -0.1];
-const SEEK_FWD_STEPS = [0.1, 0.25, 1, 5];
 
 export function TrackSidebar({
   playerRef,
@@ -68,6 +68,7 @@ export function TrackSidebar({
   const [searchMode, setSearchMode] = useState<"ytm" | "unsynced">("ytm");
   const [query, setQuery] = useState("");
   const [myArtistsInput, setMyArtistsInput] = useState("");
+  const [mobileMetaOpen, setMobileMetaOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -395,19 +396,12 @@ export function TrackSidebar({
             </p>
           </div>
 
-          <button
-            type="button"
+          <PlayPauseButton
+            isPlaying={isPlaying}
             onClick={() => playerRef.current?.togglePlay()}
             disabled={!metadata.videoId}
-            title="Play / Pause"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-zinc-950 shadow-lg transition hover:scale-105 hover:bg-zinc-200 active:scale-95 disabled:opacity-35"
-          >
-            {isPlaying ? (
-              <Pause className="h-5 w-5 fill-current" />
-            ) : (
-              <Play className="h-5 w-5 translate-x-0.5 fill-current" />
-            )}
-          </button>
+            size="md"
+          />
         </div>
 
         {/* Interactive Scrub Bar + Timecodes */}
@@ -437,43 +431,37 @@ export function TrackSidebar({
           </div>
         </div>
 
-        {/* Quick Multi-Step Seek Controls */}
-        <div className="mt-3 space-y-1.5">
+        {/* Quick Multi-Step Seek Controls (the mobile bar has its own) */}
+        <div className="mt-3 hidden space-y-1.5 lg:block">
           <div className="grid grid-cols-4 gap-1.5">
-            {SEEK_BACK_STEPS.map((step) => (
-              <button
+            {PLAYER_SEEK_BACK_STEPS.map((step) => (
+              <SeekButton
                 key={step}
-                type="button"
+                step={step}
+                showIcon
                 disabled={!metadata.videoId}
-                onClick={() => {
+                onSeek={(delta) => {
                   const baseMs =
                     playerRef.current?.getCurrentTimeMs() ?? currentTimeMs;
-                  playerRef.current?.seekTo(baseMs / 1000 + step);
+                  playerRef.current?.seekTo(baseMs / 1000 + delta);
                 }}
-                className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] py-1.5 font-mono text-[11px] font-medium text-zinc-200 transition hover:bg-white/10 active:scale-95 disabled:opacity-35"
-              >
-                <RotateCcw className="h-2.5 w-2.5 text-zinc-400" />
-                {step}s
-              </button>
+              />
             ))}
           </div>
 
           <div className="grid grid-cols-4 gap-1.5">
-            {SEEK_FWD_STEPS.map((step) => (
-              <button
+            {PLAYER_SEEK_FORWARD_STEPS.map((step) => (
+              <SeekButton
                 key={step}
-                type="button"
+                step={step}
+                showIcon
                 disabled={!metadata.videoId}
-                onClick={() => {
+                onSeek={(delta) => {
                   const baseMs =
                     playerRef.current?.getCurrentTimeMs() ?? currentTimeMs;
-                  playerRef.current?.seekTo(baseMs / 1000 + step);
+                  playerRef.current?.seekTo(baseMs / 1000 + delta);
                 }}
-                className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] py-1.5 font-mono text-[11px] font-medium text-zinc-200 transition hover:bg-white/10 active:scale-95 disabled:opacity-35"
-              >
-                +{step}s
-                <RotateCw className="h-2.5 w-2.5 text-zinc-400" />
-              </button>
+              />
             ))}
           </div>
         </div>
@@ -506,17 +494,28 @@ export function TrackSidebar({
 
       {/* Track Metadata & Existing Lyrics Fetch */}
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">
-            Track Metadata
-          </h3>
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setMobileMetaOpen((v) => !v)}
+            className="flex flex-1 items-center justify-between text-left lg:pointer-events-none"
+          >
+            <h3 className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">
+              Track Metadata & Pull Lyrics
+            </h3>
+            <span className="text-[11px] font-medium text-violet-300 lg:hidden">
+              {mobileMetaOpen ? "Hide" : "Show"}
+            </span>
+          </button>
           {metadata.videoId && (
-            <span className="flex items-center gap-1 font-mono text-[11px] text-zinc-500">
+            <span className="ml-2 hidden items-center gap-1 font-mono text-[11px] text-zinc-500 lg:flex">
               <Link2 className="h-3 w-3" />
               {metadata.videoId}
             </span>
           )}
         </div>
+
+        <div className={`${mobileMetaOpen ? "mt-3 block" : "hidden"} lg:mt-3 lg:block`}>
 
         <div className="space-y-2.5">
           <div>
@@ -654,6 +653,7 @@ export function TrackSidebar({
               Unison
             </button>
           </div>
+        </div>
         </div>
       </div>
     </aside>
