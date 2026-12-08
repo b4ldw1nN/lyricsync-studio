@@ -29,21 +29,24 @@ export async function GET(request: NextRequest) {
       const getRes = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
         headers: { "User-Agent": USER_AGENT },
         cache: "no-store",
+        signal: AbortSignal.timeout(8000),
       });
 
       if (getRes.ok) {
         const data = await getRes.json();
-        return NextResponse.json({
-          provider: "lrclib",
-          found: true,
-          syncedLyrics: data.syncedLyrics ?? null,
-          plainLyrics: data.plainLyrics ?? null,
-          format: data.syncedLyrics ? "lrc" : "plain",
-          trackName: data.trackName,
-          artistName: data.artistName,
-          albumName: data.albumName,
-          duration: data.duration,
-        });
+        if (data.syncedLyrics || data.plainLyrics) {
+          return NextResponse.json({
+            provider: "lrclib",
+            found: true,
+            syncedLyrics: data.syncedLyrics ?? null,
+            plainLyrics: data.plainLyrics ?? null,
+            format: data.syncedLyrics ? "lrc" : "plain",
+            trackName: data.trackName,
+            artistName: data.artistName,
+            albumName: data.albumName,
+            duration: data.duration,
+          });
+        }
       }
     }
 
@@ -57,6 +60,7 @@ export async function GET(request: NextRequest) {
       {
         headers: { "User-Agent": USER_AGENT },
         cache: "no-store",
+        signal: AbortSignal.timeout(8000),
       }
     );
 

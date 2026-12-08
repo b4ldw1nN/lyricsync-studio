@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   try {
     const res = await fetch(
       `https://unison.betterlyrics.org/lyrics?v=${encodeURIComponent(videoId)}`,
-      { cache: "no-store" }
+      { cache: "no-store", signal: AbortSignal.timeout(8000) }
     );
 
     if (!res.ok) {

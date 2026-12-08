@@ -75,6 +75,7 @@ export function PreviewPublishTab({
   });
 
   const activePreviewRef = useRef<HTMLButtonElement>(null);
+  const previewListRef = useRef<HTMLDivElement>(null);
 
   const syncedLines = useMemo(
     () =>
@@ -94,8 +95,14 @@ export function PreviewPublishTab({
   );
 
   useEffect(() => {
-    activePreviewRef.current?.scrollIntoView({
-      block: "center",
+    const container = previewListRef.current;
+    const el = activePreviewRef.current;
+    if (!container || !el) return;
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const elTop = elRect.top - containerRect.top + container.scrollTop;
+    container.scrollTo({
+      top: Math.max(0, elTop - (container.clientHeight - elRect.height) / 2),
       behavior: "smooth",
     });
   }, [activeSyncedIndex]);
@@ -123,7 +130,9 @@ export function PreviewPublishTab({
         .trim();
     a.href = url;
     a.download = `${safeName}.${lrcOutput ? "lrc" : "txt"}`;
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
@@ -132,6 +141,13 @@ export function PreviewPublishTab({
       setLrclibState({
         status: "error",
         message: "Track Name and Artist Name are required.",
+      });
+      return;
+    }
+    if (!metadata.duration || metadata.duration <= 0) {
+      setLrclibState({
+        status: "error",
+        message: "A track duration is required. Load the track or enter it in the sidebar.",
       });
       return;
     }
@@ -175,7 +191,7 @@ export function PreviewPublishTab({
           trackName: metadata.trackName.trim(),
           artistName: metadata.artistName.trim(),
           albumName: metadata.albumName.trim() || metadata.trackName.trim(),
-          duration: Math.max(1, Math.round(metadata.duration || 0)),
+          duration: Math.max(1, Math.round(metadata.duration)),
           plainLyrics: plainOutput,
           syncedLyrics: lrcOutput,
         }),
@@ -305,7 +321,10 @@ export function PreviewPublishTab({
             {lrcOutput || plainOutput || "No lyrics yet."}
           </pre>
         ) : (
-          <div className="flex h-64 flex-col gap-3 overflow-y-auto px-2 py-8">
+          <div
+            ref={previewListRef}
+            className="flex h-64 flex-col gap-3 overflow-y-auto px-2 py-8"
+          >
             {syncedLines.length === 0 ? (
               <p className="m-auto text-center text-sm text-zinc-500">
                 No synced lines yet. Tap lines in the Tap-to-Sync tab to preview

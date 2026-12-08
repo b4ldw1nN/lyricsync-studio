@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Search,
   DownloadCloud,
@@ -88,8 +88,10 @@ export function TrackSidebar({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [unsyncedResults, setUnsyncedResults] = useState<UnsyncedCandidate[]>([]);
+  const requestSeqRef = useRef(0);
 
   const fetchUnsynced = async () => {
+    const seq = ++requestSeqRef.current;
     setSearching(true);
     setSearchError(null);
     try {
@@ -99,6 +101,7 @@ export function TrackSidebar({
         : "/api/providers/unsynced";
       const res = await fetch(endpoint);
       const data = await res.json();
+      if (seq !== requestSeqRef.current) return;
       if (!res.ok) {
         throw new Error(data.error || "Unsynced search failed");
       }
@@ -109,9 +112,10 @@ export function TrackSidebar({
         setSearchError("No unsynced-only songs found. Try again!");
       }
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setSearchError(err instanceof Error ? err.message : "Search failed");
     } finally {
-      setSearching(false);
+      if (seq === requestSeqRef.current) setSearching(false);
     }
   };
 
@@ -126,6 +130,7 @@ export function TrackSidebar({
 
     if (!trimmed) return;
 
+    const seq = ++requestSeqRef.current;
     setSearching(true);
     setSearchError(null);
 
@@ -137,6 +142,7 @@ export function TrackSidebar({
 
       const res = await fetch(endpoint);
       const data = await res.json();
+      if (seq !== requestSeqRef.current) return;
 
       if (!res.ok) {
         throw new Error(data.error || "Search failed");
@@ -157,9 +163,10 @@ export function TrackSidebar({
         setSearchError("No YouTube Music tracks found. Try another query.");
       }
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setSearchError(err instanceof Error ? err.message : "Search failed");
     } finally {
-      setSearching(false);
+      if (seq === requestSeqRef.current) setSearching(false);
     }
   };
 
@@ -223,6 +230,7 @@ export function TrackSidebar({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search YouTube Music or paste YT link..."
+                aria-label="Search YouTube Music or paste a YouTube link"
                 className="w-full rounded-xl border border-white/10 bg-black/50 py-2.5 pr-3 pl-9 text-sm text-white placeholder:text-zinc-500 focus:border-violet-500/60 focus:outline-none"
               />
             </div>
@@ -281,7 +289,7 @@ export function TrackSidebar({
           <p className="mt-2 text-xs text-rose-400">{searchError}</p>
         )}
 
-        {unsyncedResults.length > 0 && (
+        {searchMode === "unsynced" && unsyncedResults.length > 0 && (
           <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto pr-1">
             {unsyncedResults.map((item) => (
               <button
@@ -319,7 +327,7 @@ export function TrackSidebar({
           </div>
         )}
 
-        {results.length > 0 && (
+        {searchMode === "ytm" && results.length > 0 && (
           <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto pr-1">
             {results.map((item) => (
               <button
@@ -419,6 +427,7 @@ export function TrackSidebar({
               Math.max(1, metadata.duration || 1)
             )}
             disabled={!metadata.videoId}
+            aria-label="Seek in track"
             onChange={(e) =>
               playerRef.current?.seekTo(parseFloat(e.target.value))
             }

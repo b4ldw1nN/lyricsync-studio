@@ -192,12 +192,13 @@ export async function GET(request: NextRequest) {
   const artistName = searchParams.get("artistName")?.trim() ?? "";
   const albumName = searchParams.get("albumName")?.trim() ?? "";
   const duration = Number(searchParams.get("duration") ?? "0");
+  const safeDuration = Number.isFinite(duration) ? duration : 0;
   const prefer = searchParams.get("prefer")?.trim() ?? "synced";
 
   // Query all available providers in parallel for fast response
   const [unison, lrclib, netease, lyricsOvh] = await Promise.all([
     tryUnison(videoId),
-    tryLrclib(trackName, artistName, albumName, duration),
+    tryLrclib(trackName, artistName, albumName, safeDuration),
     tryNetease(trackName, artistName),
     tryLyricsOvh(trackName, artistName),
   ]);
@@ -229,7 +230,9 @@ export async function GET(request: NextRequest) {
       .replace(/<[^>]+>/g, " ")
       .split("\n")
       .map((line) =>
-        line.replace(/^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]\s*/, "").trim()
+        line
+          .replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, "")
+          .trim()
       )
       .filter((line) => line.length > 0)
       .join("\n");

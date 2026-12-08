@@ -23,7 +23,9 @@ export function WriteTab({
   const stripTimestamps = () => {
     const cleaned = rawText
       .split("\n")
-      .map((line) => line.replace(/^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]\s*/, ""))
+      .map((line) =>
+        line.replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, "")
+      )
       .join("\n");
     onChangeRawText(cleaned);
   };

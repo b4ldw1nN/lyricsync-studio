@@ -48,6 +48,8 @@ const DEFAULT_METADATA: TrackMetadata = {
 export function LyricsStudio() {
   const playerRef = useRef<YouTubePlayerHandle | null>(null);
   const autoLoadedFromUrlRef = useRef(false);
+  const workspaceRef = useRef<HTMLElement>(null);
+  const tabMountedRef = useRef(false);
 
   const [tab, setTab] = useState<StudioTab>("write");
   const [metadata, setMetadata] = useState<TrackMetadata>(DEFAULT_METADATA);
@@ -162,6 +164,16 @@ export function LyricsStudio() {
       // ignore quota errors
     }
   }, [metadata, rawText, draftReady]);
+
+  // On phones, bring the studio section into view when switching tabs.
+  useEffect(() => {
+    if (!tabMountedRef.current) {
+      tabMountedRef.current = true;
+      return;
+    }
+    if (typeof window === "undefined" || window.innerWidth >= 1024) return;
+    workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [tab]);
 
   const handleSaveUnisonIdentity = (identity: UnisonIdentity | null) => {
     setUnisonIdentity(identity);
@@ -469,7 +481,11 @@ export function LyricsStudio() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed inset-x-4 bottom-20 z-50 flex items-center gap-2 rounded-xl border border-white/15 bg-zinc-900/95 px-4 py-3 text-xs font-medium text-white shadow-2xl backdrop-blur-xl sm:inset-x-auto sm:right-5 sm:max-w-sm lg:bottom-5">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-4 bottom-20 z-50 flex items-center gap-2 rounded-xl border border-white/15 bg-zinc-900/95 px-4 py-3 text-xs font-medium text-white shadow-2xl backdrop-blur-xl sm:inset-x-auto sm:right-5 sm:max-w-sm lg:bottom-5"
+        >
           {toast.type === "success" ? (
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           ) : (
@@ -498,7 +514,10 @@ export function LyricsStudio() {
           onPlayerError={handlePlayerError}
         />
 
-        <section className="min-w-0 overflow-x-clip rounded-2xl border border-white/10 bg-white/[0.03] p-3 backdrop-blur-xl sm:p-5">
+        <section
+          ref={workspaceRef}
+          className="min-w-0 overflow-x-clip rounded-2xl border border-white/10 bg-white/[0.03] p-3 backdrop-blur-xl sm:p-5"
+        >
           {tab === "write" && (
             <WriteTab
               rawText={rawText}

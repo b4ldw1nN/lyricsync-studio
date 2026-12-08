@@ -279,6 +279,13 @@ export function SyncTab({
     setExpandedId(line.id);
   };
 
+  const playLine = (line: LyricLine, index: number) => {
+    if (line.timeMs === null) return;
+    onSeekToMs(line.timeMs, true);
+    setActiveIndex(index);
+    setExpandedId(line.id);
+  };
+
   const startEditing = (line: LyricLine) => {
     setEditingId(line.id);
     setEditingText(line.text);
@@ -610,9 +617,9 @@ export function SyncTab({
                 {adjustMode && line.timeMs !== null && (
                   <button
                     type="button"
-                    onClick={() => onSeekToMs(line.timeMs!, true)}
-                    title="Play from this line"
-                    aria-label="Play from this line"
+                    onClick={() => playLine(line, idx)}
+                    title="Play from this line and open its timing controls"
+                    aria-label="Play from this line and open its timing controls"
                     className="rounded-lg p-2 text-emerald-300/80 transition hover:bg-white/10 hover:text-emerald-300"
                   >
                     <Play className="h-3.5 w-3.5" />

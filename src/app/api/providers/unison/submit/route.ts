@@ -11,6 +11,7 @@ export async function POST(request: NextRequest) {
       },
       body: JSON.stringify(body),
       cache: "no-store",
+      signal: AbortSignal.timeout(15000),
     });
 
     const text = await res.text();

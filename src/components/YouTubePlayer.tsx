@@ -174,6 +174,10 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
           stopLoop();
           playerRef.current.pauseVideo();
         } else {
+          if (state === 0) {
+            // Restart from the beginning after the video ended.
+            playerRef.current.seekTo(0, true);
+          }
           isPlayingRef.current = true;
           onPlayingChangeRef.current(true);
           startLoop();
@@ -261,7 +265,9 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
             onReady: (e) => {
               isReadyRef.current = true;
               const dur = e.target.getDuration();
-              if (dur > 0) onDurationChangeRef.current?.(Math.round(dur));
+              if (Number.isFinite(dur) && dur > 0) {
+                onDurationChangeRef.current?.(Math.round(dur));
+              }
 
               const pending = pendingVideoIdRef.current;
               pendingVideoIdRef.current = null;
@@ -282,7 +288,9 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
               onPlayingChangeRef.current(playing);
 
               const dur = e.target.getDuration();
-              if (dur > 0) onDurationChangeRef.current?.(Math.round(dur));
+              if (Number.isFinite(dur) && dur > 0) {
+                onDurationChangeRef.current?.(Math.round(dur));
+              }
 
               const t = e.target.getCurrentTime();
               if (Number.isFinite(t)) {
