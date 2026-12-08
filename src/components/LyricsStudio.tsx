@@ -134,11 +134,13 @@ export function LyricsStudio() {
   // Global P / K shortcut for instant Play/Pause
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (settingsOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
@@ -150,7 +152,7 @@ export function LyricsStudio() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [settingsOpen]);
 
   // Auto-save draft to localStorage
   useEffect(() => {

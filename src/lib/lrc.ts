@@ -11,7 +11,8 @@ export function createLineId(): string {
  * Format milliseconds into an LRC timestamp `[mm:ss.xx]`
  */
 export function formatLrcTime(ms: number): string {
-  const clamped = Math.max(0, Math.round(ms));
+  const safe = Number.isFinite(ms) ? ms : 0;
+  const clamped = Math.max(0, Math.round(safe));
   const totalSeconds = Math.floor(clamped / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -26,6 +27,7 @@ export function formatLrcTime(ms: number): string {
  * Format seconds into `m:ss` for player display
  */
 export function formatClock(seconds: number): string {
+  if (!Number.isFinite(seconds)) return "--:--";
   const clamped = Math.max(0, Math.floor(seconds));
   const m = Math.floor(clamped / 60);
   const s = clamped % 60;
@@ -165,8 +167,8 @@ export function extractYouTubeVideoId(input: string): string | null {
       if (shortsMatch) return shortsMatch[1];
     }
     if (url.hostname === "youtu.be") {
-      const id = url.pathname.replace("/", "").slice(0, 11);
-      if (/^[a-zA-Z0-9_-]{11}$/.test(id)) return id;
+      const id = url.pathname.split("/").filter(Boolean)[0]?.slice(0, 11);
+      if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) return id;
     }
   } catch {
     // Not a valid URL

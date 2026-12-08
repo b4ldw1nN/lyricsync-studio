@@ -193,7 +193,7 @@ export function PreviewPublishTab({
           albumName: metadata.albumName.trim() || metadata.trackName.trim(),
           duration: Math.max(1, Math.round(metadata.duration)),
           plainLyrics: plainOutput,
-          syncedLyrics: lrcOutput,
+          syncedLyrics: lrcOutput || undefined,
         }),
       });
 
