@@ -15,6 +15,7 @@ import {
   ProviderFetchResult,
   SearchResult,
   StudioTab,
+  SyncedSongRecord,
   TrackMetadata,
   UnisonIdentity,
 } from "@/types/lyrics";
@@ -35,6 +36,8 @@ import { PlayPauseButton, SeekButton } from "@/components/PlayerControls";
 
 const UNISON_STORAGE_KEY = "lyricsync_unison_identity_v1";
 const DRAFT_STORAGE_KEY = "lyricsync_draft_v1";
+const HISTORY_STORAGE_KEY = "lyricsync_history_v1";
+const TASTE_STORAGE_KEY = "lyricsync_taste_v1";
 const MOBILE_SEEK_STEPS = [-5, -1, 1, 5] as const;
 
 const DEFAULT_METADATA: TrackMetadata = {
@@ -62,6 +65,7 @@ export function LyricsStudio() {
   const [unisonIdentity, setUnisonIdentity] = useState<UnisonIdentity | null>(
     null
   );
+  const [syncedHistory, setSyncedHistory] = useState<SyncedSongRecord[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [fetchingProvider, setFetchingProvider] = useState<
     "auto" | "plain" | "lrclib" | "unison" | "lrcred" | null
@@ -108,6 +112,11 @@ export function LyricsStudio() {
       const savedId = localStorage.getItem(UNISON_STORAGE_KEY);
       if (savedId) {
         setUnisonIdentity(JSON.parse(savedId) as UnisonIdentity);
+      }
+      const savedHistory = localStorage.getItem(HISTORY_STORAGE_KEY);
+      if (savedHistory) {
+        const parsedHist = JSON.parse(savedHistory) as SyncedSongRecord[];
+        if (Array.isArray(parsedHist)) setSyncedHistory(parsedHist);
       }
       if (!hasUrlTrack) {
         const savedDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
@@ -176,6 +185,75 @@ export function LyricsStudio() {
     if (typeof window === "undefined" || window.innerWidth >= 1024) return;
     workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [tab]);
+
+  const handleRecordSynced = useCallback(
+    (provider: "lrclib" | "unison", lrc: string) => {
+      setSyncedHistory((prev) => {
+        const key = `${metadata.trackName.trim().toLowerCase()}::${metadata.artistName.trim().toLowerCase()}`;
+        const existing = prev.find(
+          (item) =>
+            `${item.trackName.toLowerCase()}::${item.artistName.toLowerCase()}` ===
+            key
+        );
+        const nextItem: SyncedSongRecord = {
+          id: existing?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          trackName: metadata.trackName.trim(),
+          artistName: metadata.artistName.trim(),
+          albumName: metadata.albumName.trim(),
+          duration: Math.round(metadata.duration || 0),
+          videoId: metadata.videoId.trim(),
+          thumbnailUrl: metadata.thumbnailUrl,
+          providers: existing
+            ? Array.from(new Set([...existing.providers, provider]))
+            : [provider],
+          syncedAt: new Date().toISOString(),
+          lrc,
+        };
+        const updated = [
+          nextItem,
+          ...prev.filter((item) => item.id !== nextItem.id),
+        ].slice(0, 50);
+        try {
+          localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
+    },
+    [metadata]
+  );
+
+  const handleLoadHistoryItem = useCallback(
+    (item: SyncedSongRecord) => {
+      setMetadata({
+        videoId: item.videoId,
+        trackName: item.trackName,
+        artistName: item.artistName,
+        albumName: item.albumName,
+        duration: item.duration,
+        thumbnailUrl: item.thumbnailUrl,
+      });
+      const parsedLines = parseLyricsText(item.lrc);
+      setLines(parsedLines);
+      setRawText(item.lrc);
+      setTab("sync");
+      showToast("success", `Loaded "${item.trackName}" from history.`);
+    },
+    [showToast]
+  );
+
+  const handleDeleteHistoryItem = useCallback((id: string) => {
+    setSyncedHistory((prev) => {
+      const updated = prev.filter((item) => item.id !== id);
+      try {
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  }, []);
 
   const handleSaveUnisonIdentity = (identity: UnisonIdentity | null) => {
     setUnisonIdentity(identity);
@@ -318,6 +396,29 @@ export function LyricsStudio() {
         thumbnailUrl: track.thumbnailUrl,
       };
       setMetadata(nextMeta);
+      try {
+        const raw = localStorage.getItem(TASTE_STORAGE_KEY);
+        const prev = raw
+          ? (JSON.parse(raw) as { videoIds?: string[]; artists?: string[] })
+          : {};
+        const videoIds = Array.from(
+          new Set([nextMeta.videoId, ...(prev.videoIds ?? [])].filter(Boolean))
+        ).slice(0, 15);
+        const artists = Array.from(
+          new Set(
+            [
+              nextMeta.artistName.split(",")[0]?.trim(),
+              ...(prev.artists ?? []),
+            ].filter(Boolean)
+          )
+        ).slice(0, 15);
+        localStorage.setItem(
+          TASTE_STORAGE_KEY,
+          JSON.stringify({ videoIds, artists })
+        );
+      } catch {
+        // ignore
+      }
       await handleFetchExisting("auto", nextMeta);
     },
     [handleFetchExisting]
@@ -329,23 +430,25 @@ export function LyricsStudio() {
       const loadedLines = parseLyricsText(song.plainLyrics);
       handleLinesUpdate(loadedLines);
 
-      // Resolve matching YouTube Music videoId for audio playback
-      let videoId = "";
-      let thumbnailUrl: string | undefined;
-      try {
-        const res = await fetch(
-          `/api/ytm/search?q=${encodeURIComponent(
-            `${song.trackName} ${song.artistName}`
-          )}`
-        );
-        const data = await res.json();
-        const match = (data.results ?? [])[0] as SearchResult | undefined;
-        if (match) {
-          videoId = match.videoId;
-          thumbnailUrl = match.thumbnailUrl;
+      // Use videoId directly if YTM recommendation provided it, else look it up
+      let videoId = song.videoId ?? "";
+      let thumbnailUrl = song.thumbnailUrl;
+      if (!videoId) {
+        try {
+          const res = await fetch(
+            `/api/ytm/search?q=${encodeURIComponent(
+              `${song.trackName} ${song.artistName}`
+            )}`
+          );
+          const data = await res.json();
+          const match = (data.results ?? [])[0] as SearchResult | undefined;
+          if (match) {
+            videoId = match.videoId;
+            thumbnailUrl = match.thumbnailUrl;
+          }
+        } catch {
+          // still load metadata & lyrics even if YTM lookup fails
         }
-      } catch {
-        // still load metadata & lyrics even if YTM lookup fails
       }
 
       setMetadata({
@@ -559,6 +662,10 @@ export function LyricsStudio() {
               metadata={metadata}
               currentTimeMs={currentTimeMs}
               unisonIdentity={unisonIdentity}
+              syncedHistory={syncedHistory}
+              onRecordSynced={handleRecordSynced}
+              onLoadHistoryItem={handleLoadHistoryItem}
+              onDeleteHistoryItem={handleDeleteHistoryItem}
               onSeekToMs={(ms) => playerRef.current?.seekTo(ms / 1000, true)}
               onOpenUnisonSettings={() => setSettingsOpen(true)}
             />

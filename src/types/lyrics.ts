@@ -38,3 +38,16 @@ export interface ProviderFetchResult {
   duration?: number;
   message?: string;
 }
+
+export interface SyncedSongRecord {
+  id: string;
+  trackName: string;
+  artistName: string;
+  albumName: string;
+  duration: number;
+  videoId: string;
+  thumbnailUrl?: string;
+  providers: Array<"lrclib" | "unison">;
+  syncedAt: string;
+  lrc: string;
+}

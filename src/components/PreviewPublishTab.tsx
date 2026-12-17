@@ -11,8 +11,16 @@ import {
   Send,
   AlertCircle,
   CheckCircle2,
+  SearchCheck,
+  History,
+  Trash2,
 } from "lucide-react";
-import { LyricLine, TrackMetadata, UnisonIdentity } from "@/types/lyrics";
+import {
+  LyricLine,
+  SyncedSongRecord,
+  TrackMetadata,
+  UnisonIdentity,
+} from "@/types/lyrics";
 import { findActiveLineIndex, serializeToLrc, serializeToPlain } from "@/lib/lrc";
 import { solveLrclibChallenge } from "@/lib/pow-solver";
 import { createUnisonSignedBody } from "@/lib/unison-crypto";
@@ -22,6 +30,10 @@ interface PreviewPublishTabProps {
   metadata: TrackMetadata;
   currentTimeMs: number;
   unisonIdentity: UnisonIdentity | null;
+  syncedHistory: SyncedSongRecord[];
+  onRecordSynced: (provider: "lrclib" | "unison", lrc: string) => void;
+  onLoadHistoryItem: (item: SyncedSongRecord) => void;
+  onDeleteHistoryItem: (id: string) => void;
   onSeekToMs: (ms: number) => void;
   onOpenUnisonSettings: () => void;
 }
@@ -62,6 +74,10 @@ export function PreviewPublishTab({
   metadata,
   currentTimeMs,
   unisonIdentity,
+  syncedHistory,
+  onRecordSynced,
+  onLoadHistoryItem,
+  onDeleteHistoryItem,
   onSeekToMs,
   onOpenUnisonSettings,
 }: PreviewPublishTabProps) {
@@ -73,6 +89,11 @@ export function PreviewPublishTab({
   const [unisonState, setUnisonState] = useState<ProviderState>({
     status: "idle",
   });
+  const [verifyingLrclib, setVerifyingLrclib] = useState(false);
+  const [verifyingUnison, setVerifyingUnison] = useState(false);
+  const [historyCheck, setHistoryCheck] = useState<
+    Record<string, { status: "checking" | "synced" | "plain" | "missing"; label: string }>
+  >({});
 
   const activePreviewRef = useRef<HTMLButtonElement>(null);
   const previewListRef = useRef<HTMLDivElement>(null);
@@ -202,15 +223,145 @@ export function PreviewPublishTab({
         throw new Error(publishData.error || "LRCLIB publish failed");
       }
 
+      onRecordSynced("lrclib", lrcOutput || plainOutput);
       setLrclibState({
-        status: "success",
-        message: "Published to LRCLIB! Updates appear immediately.",
+        status: "working",
+        message: "Published! Verifying live on LRCLIB...",
       });
+
+      // Verify LRCLIB actually has the song live
+      await handleVerifyLrclib(true);
     } catch (err) {
       setLrclibState({
         status: "error",
         message: err instanceof Error ? err.message : "LRCLIB publish failed",
       });
+    }
+  };
+
+  const handleVerifyLrclib = async (fromPublish = false) => {
+    if (!metadata.trackName.trim() || !metadata.artistName.trim()) {
+      setLrclibState({
+        status: "error",
+        message: "Track Name and Artist Name are required to check LRCLIB.",
+      });
+      return;
+    }
+    setVerifyingLrclib(true);
+    try {
+      const params = new URLSearchParams({
+        trackName: metadata.trackName.trim(),
+        artistName: metadata.artistName.trim(),
+        albumName: metadata.albumName.trim(),
+        duration: String(Math.round(metadata.duration || 0)),
+      });
+      const res = await fetch(`/api/providers/lrclib?${params.toString()}`);
+      const data = await res.json();
+      if (res.ok && data.found && data.syncedLyrics) {
+        const lineCount = String(data.syncedLyrics)
+          .split("\n")
+          .filter((l: string) => l.trim()).length;
+        setLrclibState({
+          status: "success",
+          message: fromPublish
+            ? `Confirmed live on LRCLIB! (${lineCount} synced lines)`
+            : `Live on LRCLIB: Synced (${lineCount} lines)`,
+        });
+      } else if (res.ok && data.found && data.plainLyrics) {
+        setLrclibState({
+          status: fromPublish ? "error" : "success",
+          message: fromPublish
+            ? "LRCLIB only shows plain lyrics — check duration/album match and retry."
+            : "Found on LRCLIB (plain unsynced only).",
+        });
+      } else {
+        setLrclibState({
+          status: "error",
+          message: fromPublish
+            ? "Published, but LRCLIB hasn't indexed it yet (try Verify in a few seconds)."
+            : "Not found on LRCLIB yet.",
+        });
+      }
+    } catch {
+      setLrclibState({
+        status: "error",
+        message: "Could not reach LRCLIB to verify.",
+      });
+    } finally {
+      setVerifyingLrclib(false);
+    }
+  };
+
+  const handleVerifyUnison = async () => {
+    if (!metadata.videoId.trim()) {
+      setUnisonState({
+        status: "error",
+        message: "A YouTube Video ID is required to check Unison.",
+      });
+      return;
+    }
+    setVerifyingUnison(true);
+    try {
+      const res = await fetch(
+        `/api/providers/unison?videoId=${encodeURIComponent(metadata.videoId.trim())}`
+      );
+      const data = await res.json();
+      if (res.ok && data.found) {
+        setUnisonState({
+          status: "success",
+          message: `Live on Unison (${data.format ?? "lrc"})!`,
+        });
+      } else {
+        setUnisonState({
+          status: "error",
+          message: "Not found on Unison for this Video ID yet.",
+        });
+      }
+    } catch {
+      setUnisonState({
+        status: "error",
+        message: "Could not reach Unison to verify.",
+      });
+    } finally {
+      setVerifyingUnison(false);
+    }
+  };
+
+  const checkHistoryItem = async (item: SyncedSongRecord) => {
+    setHistoryCheck((prev) => ({
+      ...prev,
+      [item.id]: { status: "checking", label: "Checking..." },
+    }));
+    try {
+      const params = new URLSearchParams({
+        trackName: item.trackName,
+        artistName: item.artistName,
+        albumName: item.albumName,
+        duration: String(item.duration || 0),
+      });
+      const res = await fetch(`/api/providers/lrclib?${params.toString()}`);
+      const data = await res.json();
+      if (res.ok && data.found && data.syncedLyrics) {
+        setHistoryCheck((prev) => ({
+          ...prev,
+          [item.id]: { status: "synced", label: "Live Synced" },
+        }));
+      } else if (res.ok && data.found) {
+        setHistoryCheck((prev) => ({
+          ...prev,
+          [item.id]: { status: "plain", label: "Plain Only" },
+        }));
+      } else {
+        setHistoryCheck((prev) => ({
+          ...prev,
+          [item.id]: { status: "missing", label: "Not Found" },
+        }));
+      }
+    } catch {
+      setHistoryCheck((prev) => ({
+        ...prev,
+        [item.id]: { status: "missing", label: "Check Failed" },
+      }));
     }
   };
 
@@ -283,6 +434,7 @@ export function PreviewPublishTab({
       }
 
       const submittedId = (data as { data?: { id?: number } })?.data?.id;
+      onRecordSynced("unison", lrcOutput || plainOutput);
       setUnisonState({
         status: "success",
         message: submittedId
@@ -402,19 +554,35 @@ export function PreviewPublishTab({
           <div className="mt-4 space-y-2">
             <PublishStatus state={lrclibState} />
 
-            <button
-              type="button"
-              onClick={handlePublishLrclib}
-              disabled={lrclibState.status === "working" || (!lrcOutput && !plainOutput)}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {lrclibState.status === "working" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Send className="h-3.5 w-3.5" />
-              )}
-              Publish / Update on LRCLIB
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handlePublishLrclib}
+                disabled={lrclibState.status === "working" || (!lrcOutput && !plainOutput)}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {lrclibState.status === "working" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                Publish / Update
+              </button>
+              <button
+                type="button"
+                onClick={() => handleVerifyLrclib(false)}
+                disabled={verifyingLrclib || !metadata.trackName.trim()}
+                title="Check if this song is live on LRCLIB"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-40"
+              >
+                {verifyingLrclib ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <SearchCheck className="h-3.5 w-3.5 text-sky-400" />
+                )}
+                Verify
+              </button>
+            </div>
           </div>
         </div>
 
@@ -448,22 +616,112 @@ export function PreviewPublishTab({
           <div className="mt-4 space-y-2">
             <PublishStatus state={unisonState} />
 
-            <button
-              type="button"
-              onClick={handlePublishUnison}
-              disabled={unisonState.status === "working" || (!lrcOutput && !plainOutput)}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {unisonState.status === "working" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Send className="h-3.5 w-3.5" />
-              )}
-              {unisonIdentity ? "Submit to Unison" : "Connect Unison Identity"}
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handlePublishUnison}
+                disabled={unisonState.status === "working" || (!lrcOutput && !plainOutput)}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {unisonState.status === "working" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                {unisonIdentity ? "Submit to Unison" : "Connect Account"}
+              </button>
+              <button
+                type="button"
+                onClick={handleVerifyUnison}
+                disabled={verifyingUnison || !metadata.videoId.trim()}
+                title="Check if this song is live on Unison"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-40"
+              >
+                {verifyingUnison ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <SearchCheck className="h-3.5 w-3.5 text-violet-400" />
+                )}
+                Verify
+              </button>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* My Synced Songs History & Live Check */}
+      {syncedHistory.length > 0 && (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <History className="h-4 w-4 text-emerald-400" />
+            <h4 className="text-xs font-semibold tracking-wider text-zinc-300 uppercase">
+              My Synced Songs ({syncedHistory.length})
+            </h4>
+          </div>
+          <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+            {syncedHistory.map((item) => {
+              const check = historyCheck[item.id];
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/40 px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium text-white">
+                      {item.trackName}
+                    </p>
+                    <p className="truncate text-[11px] text-zinc-400">
+                      {item.artistName} •{" "}
+                      {item.providers.map((p) => p.toUpperCase()).join(" + ")}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {check && (
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium ${
+                          check.status === "synced"
+                            ? "bg-emerald-500/15 text-emerald-300"
+                            : check.status === "plain"
+                              ? "bg-amber-500/15 text-amber-300"
+                              : check.status === "missing"
+                                ? "bg-rose-500/15 text-rose-300"
+                                : "bg-white/10 text-zinc-300"
+                        }`}
+                      >
+                        {check.label}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => checkHistoryItem(item)}
+                      disabled={check?.status === "checking"}
+                      className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-zinc-200 transition hover:bg-white/10"
+                    >
+                      Check LRCLIB
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onLoadHistoryItem(item)}
+                      className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-medium text-white transition hover:bg-white/20"
+                    >
+                      Load
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteHistoryItem(item.id)}
+                      title="Remove from history"
+                      className="rounded-lg p-1 text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

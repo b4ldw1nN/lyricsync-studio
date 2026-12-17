@@ -1,11 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Innertube } from "youtubei.js";
 import { fetchLrcredLyrics } from "@/lib/lrcred";
 
 const USER_AGENT = "LyricSyncStudio/1.0 (https://github.com/lyrics-studio)";
 
+let innertubePromise: Promise<Innertube> | null = null;
+function getInnertube(): Promise<Innertube> {
+  if (!innertubePromise) {
+    innertubePromise = Innertube.create({
+      retrieve_player: false,
+      generate_session_locally: true,
+    }).catch((err) => {
+      innertubePromise = null;
+      throw err;
+    });
+  }
+  return innertubePromise;
+}
+
 interface AutoFetchResult {
   found: boolean;
-  source?: "unison" | "lrclib" | "lrc.red" | "netease" | "lyrics.ovh";
+  source?:
+    | "unison"
+    | "lrclib"
+    | "lrc.red"
+    | "ytmusic"
+    | "netease"
+    | "lyrics.ovh"
+    | "lyrist";
   format?: "lrc" | "ttml" | "plain";
   syncedLyrics?: string | null;
   plainLyrics?: string | null;
@@ -212,6 +234,53 @@ async function tryLyricsOvh(
   }
 }
 
+async function tryYouTubeMusicLyrics(
+  videoId: string
+): Promise<AutoFetchResult | null> {
+  if (!videoId) return null;
+  try {
+    const yt = await getInnertube();
+    const shelf = await yt.music.getLyrics(videoId);
+    const text = shelf?.description?.toString()?.trim();
+    if (!text) return null;
+    return {
+      found: true,
+      source: "ytmusic",
+      format: "plain",
+      syncedLyrics: null,
+      plainLyrics: text,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function tryLyrist(
+  trackName: string,
+  artistName: string
+): Promise<AutoFetchResult | null> {
+  if (!trackName || !artistName) return null;
+  try {
+    const cleanArtist = artistName.split(",")[0].trim();
+    const res = await fetch(
+      `https://lyrist.vercel.app/api/${encodeURIComponent(trackName)}/${encodeURIComponent(cleanArtist)}`,
+      { cache: "no-store", signal: AbortSignal.timeout(4000) }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { lyrics?: string };
+    if (!data.lyrics?.trim()) return null;
+    return {
+      found: true,
+      source: "lyrist",
+      format: "plain",
+      syncedLyrics: null,
+      plainLyrics: data.lyrics.trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const videoId = searchParams.get("videoId")?.trim() ?? "";
@@ -223,17 +292,26 @@ export async function GET(request: NextRequest) {
   const prefer = searchParams.get("prefer")?.trim() ?? "synced";
 
   // Query all available providers in parallel for fast response
-  const [unison, lrclib, lrcred, netease, lyricsOvh] = await Promise.all([
-    tryUnison(videoId),
-    tryLrclib(trackName, artistName, albumName, safeDuration),
-    tryLrcRed(trackName, artistName, safeDuration),
-    tryNetease(trackName, artistName),
-    tryLyricsOvh(trackName, artistName),
-  ]);
+  const [unison, lrclib, lrcred, ytmusic, netease, lyricsOvh, lyrist] =
+    await Promise.all([
+      tryUnison(videoId),
+      tryLrclib(trackName, artistName, albumName, safeDuration),
+      tryLrcRed(trackName, artistName, safeDuration),
+      tryYouTubeMusicLyrics(videoId),
+      tryNetease(trackName, artistName),
+      tryLyricsOvh(trackName, artistName),
+      tryLyrist(trackName, artistName),
+    ]);
 
-  const candidates = [unison, lrclib, lrcred, netease, lyricsOvh].filter(
-    (c): c is AutoFetchResult => Boolean(c?.found)
-  );
+  const candidates = [
+    unison,
+    lrclib,
+    lrcred,
+    ytmusic,
+    netease,
+    lyricsOvh,
+    lyrist,
+  ].filter((c): c is AutoFetchResult => Boolean(c?.found));
 
   if (candidates.length === 0) {
     return NextResponse.json({ found: false });

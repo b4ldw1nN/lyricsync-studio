@@ -24,6 +24,8 @@ import { extractYouTubeVideoId, formatClock, formatLrcTime } from "@/lib/lrc";
 
 export interface UnsyncedCandidate {
   id: string;
+  videoId?: string;
+  thumbnailUrl?: string;
   trackName: string;
   artistName: string;
   albumName: string;
@@ -70,6 +72,7 @@ export function TrackSidebar({
   const [searchMode, setSearchMode] = useState<"ytm" | "unsynced">("ytm");
   const [query, setQuery] = useState("");
   const [myArtistsInput, setMyArtistsInput] = useState("");
+  const [myPlaylistInput, setMyPlaylistInput] = useState("");
   const [mobileMetaOpen, setMobileMetaOpen] = useState(false);
 
   useEffect(() => {
@@ -77,6 +80,8 @@ export function TrackSidebar({
       try {
         const saved = localStorage.getItem("lyricsync_my_artists_v1");
         if (saved) setMyArtistsInput(saved);
+        const savedPl = localStorage.getItem("lyricsync_my_playlist_v1");
+        if (savedPl) setMyPlaylistInput(savedPl);
       } catch {
         // ignore
       }
@@ -95,9 +100,32 @@ export function TrackSidebar({
     setSearching(true);
     setSearchError(null);
     try {
+      const params = new URLSearchParams();
+      if (metadata.videoId) params.set("videoId", metadata.videoId);
+      try {
+        const tasteRaw = localStorage.getItem("lyricsync_taste_v1");
+        if (tasteRaw) {
+          const taste = JSON.parse(tasteRaw) as {
+            videoIds?: string[];
+            artists?: string[];
+          };
+          if (taste.videoIds?.length) {
+            params.set("seedVideoIds", taste.videoIds.slice(0, 8).join(","));
+          }
+          if (!myArtistsInput.trim() && taste.artists?.length) {
+            params.set("artists", taste.artists.slice(0, 8).join(","));
+          }
+        }
+      } catch {
+        // ignore
+      }
+      const pl = myPlaylistInput.trim();
+      if (pl) params.set("playlist", pl);
       const artists = myArtistsInput.trim();
-      const endpoint = artists
-        ? `/api/providers/unsynced?artists=${encodeURIComponent(artists)}`
+      if (artists) params.set("artists", artists);
+      const qs = params.toString();
+      const endpoint = qs
+        ? `/api/providers/unsynced?${qs}`
         : "/api/providers/unsynced";
       const res = await fetch(endpoint);
       const data = await res.json();
@@ -187,9 +215,9 @@ export function TrackSidebar({
   };
 
   return (
-    <aside className="flex flex-col gap-4">
+    <aside className="flex min-w-0 flex-col gap-4">
       {/* YouTube Music & Unsynced Songs Search */}
-      <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl">
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl">
         <div className="mb-2.5 grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/40 p-1">
           <button
             type="button"
@@ -264,7 +292,28 @@ export function TrackSidebar({
                     // ignore
                   }
                 }}
-                placeholder="e.g. Seedhe Maut, KR$NA, Talha Anjum, Dhanji"
+                placeholder="e.g. Seedhe Maut, KR$NA, DIVINE, Dhanji"
+                className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-amber-400/50 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] text-zinc-400">
+                Or paste your YTM Playlist URL (public/unlisted):
+              </label>
+              <input
+                type="text"
+                value={myPlaylistInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMyPlaylistInput(val);
+                  try {
+                    localStorage.setItem("lyricsync_my_playlist_v1", val);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                placeholder="https://music.youtube.com/playlist?list=..."
                 className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-amber-400/50 focus:outline-none"
               />
             </div>
@@ -306,7 +355,7 @@ export function TrackSidebar({
                     setLoadingUnsyncedId(null);
                   }
                 }}
-                className="flex w-full items-center gap-3 rounded-xl border border-amber-500/20 bg-amber-500/[0.05] p-2.5 text-left transition hover:border-amber-400/40 hover:bg-amber-500/10 disabled:opacity-50"
+                className="flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-xl border border-amber-500/20 bg-amber-500/[0.05] p-2.5 text-left transition hover:border-amber-400/40 hover:bg-amber-500/10 disabled:opacity-50"
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium text-white">
